@@ -5,7 +5,7 @@
 [![Model: 2.5D](https://img.shields.io/badge/%F0%9F%A4%97-NCS--v1--2.5d--base-yellow)](https://huggingface.co/NorskRegnesentralSTI/NCS-v1-2.5d-base)
 [![Model: 3D](https://img.shields.io/badge/%F0%9F%A4%97-NCS--v1--3d--base-yellow)](https://huggingface.co/NorskRegnesentralSTI/NCS-v1-3d-base)
 
-Repository for the NCS foundation models.
+Repository for the NCS foundation models, developed at the Norwegian Computing Center (NR) as part of the Visual Intelligence SFI research center.
 Contains model code for 2.5D and 3D ViT models, as well as an inference pipeline for running seismic foundation models on seismic data.
 
 ## Installation
