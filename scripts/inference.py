@@ -72,6 +72,12 @@ def main():
         help="Per-axis cap for the worker-local preload cache. Larger values trade memory for fewer rereads.",
     )
     parser.add_argument(
+        "--write-cache-gb",
+        type=float,
+        default=2.0,
+        help="3D models: keep work arrays up to this size (GiB) in memory instead of on disk. 0 disables.",
+    )
+    parser.add_argument(
         "--no-pad-before",
         action="store_true",
         help="Anchor tile coverage at the start of each axis instead of splitting extra padding before and after.",
@@ -140,6 +146,7 @@ def main():
         pin_memory=False if args.no_pin_memory else None,
         max_preload=args.max_preload,
         pad_before=not args.no_pad_before,
+        write_cache_gb=args.write_cache_gb,
     )
 
 
