@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import shutil
+from pathlib import Path
 from types import SimpleNamespace
 
 import dask.array as da
@@ -12,7 +14,12 @@ import xarray as xr
 import zarr
 
 from NCS.inference import pipeline
+from NCS.inference.async_writer import AsyncWriter
 from NCS.inference.pipeline import _build_dataset_from_phase_sliced, _build_dataset_from_sliced
+from NCS.processors import SeismicProcessor
+
+
+SMALL_SGZ = Path(__file__).parent / "test_data" / "small_2bit_5x5x50.sgz"
 
 
 def _make_phase_features(
@@ -383,3 +390,56 @@ def test_run_inference_rejects_25d_input_views_without_primary_direction(tmp_pat
             direction="dir0",
             input_views=["dir90"],
         )
+
+
+@pytest.mark.parametrize("densify", [1, 2])
+def test_run_3d_output_does_not_depend_on_write_cache(densify):
+    class _FakeModel:
+        def __call__(self, pixel_values, volume_indices, volume_size, output_hidden_states):
+            # One token per 2x2x2 patch: the patch mean, scaled differently in each feature channel.
+            tokens = torch.nn.functional.avg_pool3d(pixel_values.float(), 2).flatten(1)
+            hidden = tokens.unsqueeze(-1) * torch.tensor([1.0, 2.0])
+            cls_token = torch.zeros((hidden.shape[0], 1, 2))
+            return SimpleNamespace(last_hidden_state=torch.cat([cls_token, hidden], dim=1))
+
+    def run(write_cache_bytes):
+        with AsyncWriter() as writer:
+            ds, tmp_dir = pipeline._run_3d(
+                input_path=SMALL_SGZ,
+                model=_FakeModel(),
+                processor=SeismicProcessor(do_normalize=False),
+                config=None,
+                n_il=5,
+                n_xl=5,
+                n_s=50,
+                direction="dir0",
+                crop_size=4,
+                patch_size=2,
+                num_overlap_patches=1,
+                overlap_filter="ramp",
+                densify=densify,
+                batch_size=8,
+                device="cpu",
+                torch_dtype=torch.float32,
+                hidden_size=2,
+                num_workers=0,
+                prefetch_factor=2,
+                pin_memory=False,
+                max_preload=500,
+                pad_before=True,
+                non_blocking=False,
+                writer=writer,
+                write_cache_bytes=write_cache_bytes,
+            )
+        ds = ds.compute()
+        on_disk = any(Path(tmp_dir).iterdir())
+        shutil.rmtree(tmp_dir)
+        return ds, on_disk
+
+    cached, cached_on_disk = run(write_cache_bytes=1024**3)
+    uncached, uncached_on_disk = run(write_cache_bytes=0)
+
+    assert not cached_on_disk
+    assert uncached_on_disk
+    assert np.count_nonzero(cached.features.values) > 0
+    xr.testing.assert_identical(cached, uncached)
