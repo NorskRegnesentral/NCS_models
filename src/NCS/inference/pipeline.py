@@ -201,6 +201,35 @@ def _get_volume_index_tensors(
     return volume_indices, volume_size
 
 
+class _ArrayView:
+    """Expose NumPy slices to Dask without copying the whole array."""
+
+    def __init__(self, array: np.ndarray):
+        self._array = array
+        self.shape = array.shape
+        self.ndim = array.ndim
+        self.dtype = array.dtype
+
+    def __getitem__(self, key) -> np.ndarray:
+        return self._array[key]
+
+
+def _create_tmp_array(
+    path: str,
+    shape: tuple[int, ...],
+    chunks: tuple[int, ...],
+    write_cache_bytes: int,
+) -> np.ndarray | zarr.Array:
+    """Create a zero-filled float32 work array: in memory if it fits the write cache, else as zarr on disk.
+
+    Overlapping tiles and densify phases write parts of a zarr chunk, and each such write
+    reads, decodes, re-encodes and rewrites the whole chunk. In memory it is a plain assignment.
+    """
+    if math.prod(shape) * np.dtype(np.float32).itemsize <= write_cache_bytes:
+        return np.zeros(shape, dtype=np.float32)
+    return zarr.open_array(path, mode="w", shape=shape, chunks=chunks, dtype=np.float32, fill_value=0)
+
+
 def _flush_3d_tile_accumulation(
     feature_sum,
     weight_sum,
@@ -309,6 +338,7 @@ def run_inference(
     pin_memory: bool | None = None,
     max_preload: int = 500,
     pad_before: bool = True,
+    write_cache_gb: float = 2.0,
 ) -> xr.Dataset:
     """Run inference on a seismic volume and save the feature cube.
 
@@ -339,6 +369,8 @@ def run_inference(
         max_preload: Worker-local preload cache edge cap in samples.
         pad_before: Whether to allow leading tile padding. Disable to anchor tile
             coverage at the start of each axis and place all extra padding after it.
+        write_cache_gb: Size limit in GiB below which a work array of the 3D pipeline is kept
+            in memory instead of in temporary zarr storage. ``0`` keeps all work arrays on disk.
 
     Returns:
         The output ``xr.Dataset``.
@@ -410,6 +442,7 @@ def run_inference(
                 pad_before=pad_before,
                 non_blocking=non_blocking,
                 writer=writer,
+                write_cache_bytes=int(write_cache_gb * 1024**3),
             )
         elif model_type == "vit25d":
             if input_views is None:
@@ -544,6 +577,7 @@ def _run_3d(
     pad_before: bool,
     non_blocking: bool,
     writer: AsyncWriter,
+    write_cache_bytes: int,
 ) -> tuple[xr.Dataset, str]:
     """3D ViT inference: tile all three axes, accumulate in patch space."""
     patches_per_crop = crop_size // patch_size
@@ -553,13 +587,11 @@ def _run_3d(
     dense_t = compute_densified_axis(n_s, patch_size, densify)
 
     tmp_dir = tempfile.mkdtemp(prefix="ncs_")
-    output_zarr = zarr.open_array(
+    output_array = _create_tmp_array(
         os.path.join(tmp_dir, "output.zarr"),
-        mode="w",
         shape=(dense_il.size, dense_xl.size, dense_t.size, hidden_size),
         chunks=(patches_per_crop, patches_per_crop, patches_per_crop, hidden_size),
-        dtype=np.float32,
-        fill_value=0,
+        write_cache_bytes=write_cache_bytes,
     )
     stride_patches = patches_per_crop - num_overlap_patches
     total_crops = 0
@@ -628,21 +660,17 @@ def _run_3d(
                 t_tail_pad = _axis_tail_pad(t_axis_length, patch_size)
                 padded_t = tile_t.pad_before + t_axis_length + t_tail_pad + tile_t.pad_after
 
-                feature_sum = zarr.open_array(
+                feature_sum = _create_tmp_array(
                     os.path.join(tmp_dir, f"feature_sum_3d_phase_{il_phase_idx}_{xl_phase_idx}_{t_phase_idx}.zarr"),
-                    mode="w",
                     shape=(tile_il.n_patches_total, tile_xl.n_patches_total, tile_t.n_patches_total, hidden_size),
                     chunks=(patches_per_crop, patches_per_crop, patches_per_crop, hidden_size),
-                    dtype=np.float32,
-                    fill_value=0,
+                    write_cache_bytes=write_cache_bytes,
                 )
-                weight_sum = zarr.open_array(
+                weight_sum = _create_tmp_array(
                     os.path.join(tmp_dir, f"weight_sum_3d_phase_{il_phase_idx}_{xl_phase_idx}_{t_phase_idx}.zarr"),
-                    mode="w",
                     shape=(tile_il.n_patches_total, tile_xl.n_patches_total, tile_t.n_patches_total),
                     chunks=(patches_per_crop, patches_per_crop, patches_per_crop),
-                    dtype=np.float32,
-                    fill_value=0,
+                    write_cache_bytes=write_cache_bytes,
                 )
 
                 loader = build_inference_loader(
@@ -739,7 +767,7 @@ def _run_3d(
                             feat_chunk[mask] /= w_chunk[mask, np.newaxis]
                             writer.submit(
                                 write_array_slice,
-                                output_zarr,
+                                output_array,
                                 (
                                     _phase_slice(il_phase_idx + densify * il_start, il_end - il_start, densify),
                                     _phase_slice(xl_phase_idx + densify * xl_start, xl_end - xl_start, densify),
@@ -748,16 +776,19 @@ def _run_3d(
                                 feat_chunk,
                             )
 
+                del feature_sum, weight_sum
+
     pbar.close()
     writer.barrier()
 
+    if isinstance(output_array, np.ndarray):
+        chunks = (patches_per_crop, patches_per_crop, patches_per_crop, hidden_size)
+        features = da.from_array(_ArrayView(output_array), chunks=chunks, name=False)
+    else:
+        features = da.from_zarr(output_array)
+
     ds = xr.Dataset(
-        {
-            "features": (
-                ["inline", "xline", "time_depth", "feature"],
-                da.from_zarr(output_zarr),
-            )
-        },
+        {"features": (["inline", "xline", "time_depth", "feature"], features)},
         coords={
             "inline": dense_il.coords,
             "xline": dense_xl.coords,

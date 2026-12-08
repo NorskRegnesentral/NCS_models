@@ -172,6 +172,7 @@ UV_NO_PROGRESS=1 uv run --group dev python scripts/plot_overlap_filters.py
 | `--num-workers` | available CPU count | Torch DataLoader worker count for asynchronous input preparation. |
 | `--prefetch-factor` | `2` | Number of prefetched work units per DataLoader worker. |
 | `--max-preload` | `500` | Per-axis cap for the worker-local preload cache used to reuse larger reads across nearby positions while limiting overlap between workers. |
+| `--write-cache-gb` | `2.0` | 3D models: work arrays (the output cube and the per-phase accumulators) up to this size in GiB are kept in memory instead of in temporary zarr storage, which avoids rewriting partially covered chunks. `0` keeps all work arrays on disk. Useful with networkdisks if GPU is not saturated. |
 | `--no-pad-before` | off | Anchor tile coverage at the start of each axis instead of splitting extra padding before and after. |
 | `--device` | `cuda` | PyTorch device (e.g. `cuda`, `cuda:0`, `cpu`). |
 | `--no-pin-memory` | off | Disable pinned host memory for DataLoader batches. |

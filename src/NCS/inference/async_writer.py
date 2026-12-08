@@ -34,9 +34,12 @@ class AsyncWriter:
                     return
                 fn, args, kwargs = item
                 fn(*args, **kwargs)
+                del fn, args, kwargs
             except BaseException as exc:  # noqa: BLE001
                 self._error = exc
             finally:
+                # Release the completed task's buffers before unblocking the caller.
+                del item
                 self._queue.task_done()
 
     def _raise_if_error(self) -> None:
