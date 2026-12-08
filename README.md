@@ -86,7 +86,7 @@ uv run scripts/inference.py \
   --output-path ./features.zarr \
   --direction dir0 \
   --densify 1 \
-  --num-overlap-patches 7 \
+  --num-overlap-patches 13 \
   --overlap-filter ramp \
   --device cuda \
   --batch-size 8 \
@@ -103,7 +103,7 @@ uv run scripts/inference.py \
   --output-path ./features_3d.zarr \
   --direction dir0 \
   --densify 1 \
-  --num-overlap-patches 7 \
+  --num-overlap-patches 13 \
   --overlap-filter ramp \
   --batch-size 4 \
   --device cuda:0 \
@@ -119,7 +119,7 @@ uv run scripts/inference.py \
   --output-path ./features_25d.zarr \
   --direction dir0 \
   --densify 1 \
-  --num-overlap-patches 7 \
+  --num-overlap-patches 13 \
   --overlap-filter ramp \
   --batch-size 32 \
   --device cuda:0 \
@@ -141,7 +141,7 @@ uv run scripts/inference.py \
   --output-path ./features_2d.zarr \
   --direction dir0 \
   --densify 1 \
-  --num-overlap-patches 7 \
+  --num-overlap-patches 13 \
   --overlap-filter ramp \
   --batch-size 64 \
   --device cuda:0 \
@@ -196,6 +196,7 @@ The output is an `xarray.Dataset` saved as Zarr (`.zarr`) or NetCDF (`.nc`).
 
 Example of reading the output in Python:
 ```python
+import numpy as np
 import xarray as xr
 
 ds = xr.open_zarr("features.zarr", group="dir0")
@@ -204,9 +205,12 @@ print(ds)
 # Access feature cube
 features = ds["features"].values  # (n_il_patches, n_xl_patches, n_t_patches, hidden_size)
 
-# Access channel statistics
-channel_mean = ds["mean"].values  # (hidden_size,)
-channel_std = ds["std"].values    # (hidden_size,)
+# Normalize each feature dimension using its stored mean and standard deviation.
+# These arrays have shape (hidden_size,) and broadcast across the spatial axes.
+mu = ds["mean"].values
+sigma = ds["std"].values
+sigma_safe = np.maximum(sigma, 1e-6)  # Keep constant or near-constant channels finite.
+standardized_features = (features - mu) / sigma_safe
 ```
 
 For safety, the CLI refuses to write if `--output-path` already exists. Pass `--force` to remove the existing file/store before inference starts.
@@ -223,7 +227,7 @@ ds = run_inference(
     output_path="./features.zarr",
     direction="dir0",
     densify=1,
-    num_overlap_patches=7,
+    num_overlap_patches=13,
     overlap_filter="ramp",
     batch_size=32,
     device="cuda:0",

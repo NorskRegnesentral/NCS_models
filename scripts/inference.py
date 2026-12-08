@@ -5,7 +5,7 @@ Example:
         --model-path /path/to/model \
         --input-path /data/volume.segy \
         --output-path /tmp/features.zarr \
-        --crop-size 224 --patch-size 16 --densify 1 --num-overlap-patches 7 \
+        --crop-size 224 --patch-size 16 --densify 1 --num-overlap-patches 13 \
         --overlap-filter ramp \
         --device cpu
 """
