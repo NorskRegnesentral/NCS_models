@@ -1,7 +1,6 @@
 """CLI for seismic feature inference.
 
 Example:
-    # 13 overlapping patches remove edge-effects.
     uv run python scripts/inference.py \
         --model-path /path/to/model \
         --input-path /data/volume.segy \
