@@ -79,8 +79,6 @@ The model type (2D, 2.5D, or 3D) is detected automatically from the model config
 
 Download seismic data from the [F3 demo dataset](https://drive.google.com/drive/folders/0B7brcf-eGK8CbGhBdmZoUnhiTWs?resourcekey=0-0ZhV_OJ3TKN1ShFAGcrOzQ&usp=drive_link) and run inference on a pretrained model:
 
-The examples use 13 overlapping patches to remove tile edge-effects. This is a recommended example setting; the CLI and Python API defaults remain 7.
-
 ```bash
 uv run scripts/inference.py \
   --model-path NorskRegnesentralSTI/NCS-v1-2d-base \
