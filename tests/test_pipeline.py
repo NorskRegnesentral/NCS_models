@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import shutil
+import weakref
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -393,7 +394,7 @@ def test_run_inference_rejects_25d_input_views_without_primary_direction(tmp_pat
 
 
 @pytest.mark.parametrize("densify", [1, 2])
-def test_run_3d_output_does_not_depend_on_write_cache(densify):
+def test_run_3d_output_does_not_depend_on_write_cache(densify, monkeypatch):
     class _FakeModel:
         def __call__(self, pixel_values, volume_indices, volume_size, output_hidden_states):
             # One token per 2x2x2 patch: the patch mean, scaled differently in each feature channel.
@@ -401,6 +402,26 @@ def test_run_3d_output_does_not_depend_on_write_cache(densify):
             hidden = tokens.unsqueeze(-1) * torch.tensor([1.0, 2.0])
             cls_token = torch.zeros((hidden.shape[0], 1, 2))
             return SimpleNamespace(last_hidden_state=torch.cat([cls_token, hidden], dim=1))
+
+    create_tmp_array = pipeline._create_tmp_array
+    cached_output = None
+    phase_arrays = []
+
+    def track_tmp_array(path, shape, chunks, write_cache_bytes):
+        nonlocal cached_output
+        name = Path(path).name
+        if name.startswith("feature_sum_"):
+            assert all(ref() is None for ref in phase_arrays)
+            phase_arrays.clear()
+        array = create_tmp_array(path, shape, chunks, write_cache_bytes)
+        if isinstance(array, np.ndarray):
+            if name == "output.zarr":
+                cached_output = array
+            else:
+                phase_arrays.append(weakref.ref(array))
+        return array
+
+    monkeypatch.setattr(pipeline, "_create_tmp_array", track_tmp_array)
 
     def run(write_cache_bytes):
         with AsyncWriter() as writer:
@@ -431,10 +452,15 @@ def test_run_3d_output_does_not_depend_on_write_cache(densify):
                 writer=writer,
                 write_cache_bytes=write_cache_bytes,
             )
-        ds = ds.compute()
-        on_disk = any(Path(tmp_dir).iterdir())
-        shutil.rmtree(tmp_dir)
-        return ds, on_disk
+        try:
+            if write_cache_bytes:
+                assert all(ref() is None for ref in phase_arrays)
+                assert cached_output is not None
+                block = ds.features.data.to_delayed(optimize_graph=False).flat[0].compute(scheduler="synchronous")
+                assert np.shares_memory(block, cached_output)
+            return ds.compute(), any(Path(tmp_dir).iterdir())
+        finally:
+            shutil.rmtree(tmp_dir)
 
     cached, cached_on_disk = run(write_cache_bytes=1024**3)
     uncached, uncached_on_disk = run(write_cache_bytes=0)

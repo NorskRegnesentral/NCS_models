@@ -201,6 +201,19 @@ def _get_volume_index_tensors(
     return volume_indices, volume_size
 
 
+class _ArrayView:
+    """Expose NumPy slices to Dask without copying the whole array."""
+
+    def __init__(self, array: np.ndarray):
+        self._array = array
+        self.shape = array.shape
+        self.ndim = array.ndim
+        self.dtype = array.dtype
+
+    def __getitem__(self, key) -> np.ndarray:
+        return self._array[key]
+
+
 def _create_tmp_array(
     path: str,
     shape: tuple[int, ...],
@@ -763,18 +776,19 @@ def _run_3d(
                                 feat_chunk,
                             )
 
+                del feature_sum, weight_sum
+
     pbar.close()
     writer.barrier()
 
+    if isinstance(output_array, np.ndarray):
+        chunks = (patches_per_crop, patches_per_crop, patches_per_crop, hidden_size)
+        features = da.from_array(_ArrayView(output_array), chunks=chunks, name=False)
+    else:
+        features = da.from_zarr(output_array)
+
     ds = xr.Dataset(
-        {
-            "features": (
-                ["inline", "xline", "time_depth", "feature"],
-                da.from_array(
-                    output_array, chunks=(patches_per_crop, patches_per_crop, patches_per_crop, hidden_size)
-                ),
-            )
-        },
+        {"features": (["inline", "xline", "time_depth", "feature"], features)},
         coords={
             "inline": dense_il.coords,
             "xline": dense_xl.coords,
