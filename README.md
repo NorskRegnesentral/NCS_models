@@ -82,7 +82,6 @@ Download seismic data from the [F3 demo dataset](https://drive.google.com/drive/
 The examples use 13 overlapping patches to remove tile edge-effects. This is a recommended example setting; the CLI and Python API defaults remain 7.
 
 ```bash
-# 13 overlapping patches remove edge-effects.
 uv run scripts/inference.py \
   --model-path NorskRegnesentralSTI/NCS-v1-2d-base \
   --input-path /path/to/volume.segy \
@@ -100,7 +99,6 @@ uv run scripts/inference.py \
 
 **3D ViT:**
 ```bash
-# 13 overlapping patches remove edge-effects.
 uv run scripts/inference.py \
   --model-path NorskRegnesentralSTI/NCS-v1-3d-base \
   --input-path /data/volume.segy \
@@ -117,7 +115,6 @@ uv run scripts/inference.py \
 
 **2.5D ViT:**
 ```bash
-# 13 overlapping patches remove edge-effects.
 uv run scripts/inference.py \
   --model-path NorskRegnesentralSTI/NCS-v1-2.5d-base \
   --input-path /data/volume.segy \
@@ -140,7 +137,6 @@ By default, all views from the model config are used. To override which views th
 
 **2D ViT:**
 ```bash
-# 13 overlapping patches remove edge-effects.
 uv run scripts/inference.py \
   --model-path NorskRegnesentralSTI/NCS-v1-2d-base \
   --input-path /data/volume.segy \
@@ -232,7 +228,6 @@ ds = run_inference(
     output_path="./features.zarr",
     direction="dir0",
     densify=1,
-    # 13 overlapping patches remove edge-effects.
     num_overlap_patches=13,
     overlap_filter="ramp",
     batch_size=32,
