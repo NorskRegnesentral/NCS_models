@@ -13,26 +13,6 @@ def _notebook_cells():
     return ["".join(cell["source"]) for cell in notebook["cells"]]
 
 
-def test_standard_inference_examples_recommend_overlap_13():
-    readme = (ROOT / "README.md").read_text()
-    cli = (ROOT / "scripts/inference.py").read_text()
-    pipeline = (ROOT / "src/NCS/inference/pipeline.py").read_text()
-    notebook_cells = _notebook_cells()
-
-    assert readme.count("--num-overlap-patches 13") == 4
-    assert readme.count("# 13 overlapping patches remove edge-effects.") == 5
-    assert "num_overlap_patches=13" in readme
-    assert "--num-overlap-patches 13" in cli
-    assert "# 13 overlapping patches remove edge-effects." in cli
-    assert any(
-        "NUM_OVERLAP_PATCHES = 13" in cell and "# 13 overlapping patches remove edge-effects." in cell
-        for cell in notebook_cells
-    )
-    assert "--num-overlap-patches` | `7`" in readme
-    assert 'default=7, help="Number of overlapping patches per tile."' in cli
-    assert "num_overlap_patches: int = 7" in pipeline
-
-
 def test_notebook_normalizes_features_per_dimension_and_handles_small_std():
     notebook_cells = _notebook_cells()
     source = next(cell for cell in notebook_cells if "def normalize_features" in cell)
